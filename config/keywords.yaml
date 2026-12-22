@@ -62,6 +62,35 @@ queries:
   - "my (account OR tweet OR post OR channel) (withheld OR blocked OR taken down) India (police OR government OR court OR MeitY)"
   - "\"cyber cell\" notice account India"
 
+# Same command, "Latest" tab. These use the wording of the notices people receive and share
+# (X's "withheld", Meta's "unavailable in India"), which the queries above miss. The "Top" tab
+# also buries small accounts, and those are most of the first-hand reports.
+latest_queries:
+  - "\"withheld in India\""
+  - "\"unavailable in India\" (post OR reel OR story OR video OR account OR Instagram OR Facebook)"
+  - "(\"blocked in India\" OR \"restricted in India\") (account OR post OR reel OR page OR channel OR website)"
+  - "(\"legal removal demand\" OR \"legal demand\" OR \"legal request\" OR \"legal requirements\") India (X OR Instagram OR Facebook OR Meta OR YouTube)"
+  - "\"Digital Media Ethics Code\" (restricted OR unavailable OR removed OR withheld)"
+  - "(\"Section 69A\" OR \"79(3)(b)\" OR Sahyog) (blocked OR withheld OR takedown OR removed OR notice)"
+  - "(MeitY OR \"Information and Broadcasting\") (blocks OR blocked OR \"blocking order\" OR banned) (account OR app OR website OR channel OR handles)"
+  - "(police OR \"cyber cell\") (takedown OR \"take down\" OR remove OR delete OR withheld) (tweet OR post OR reel OR account) notice India"
+  - "\"High Court\" (block OR blocked OR takedown OR \"take down\") (websites OR URLs OR \"social media posts\" OR \"X account\" OR Instagram OR YouTube) India"
+  - "(\"अकाउंट ब्लॉक\" OR \"अकाउंट बंद\" OR \"पोस्ट हटा\" OR \"भारत में ब्लॉक\")"
+
+# Run only by the manual twitter-backfill workflow, once per past date window ("Top" tab).
+backfill_queries:
+  - "\"withheld in India\""
+  - "\"unavailable in India\" (post OR reel OR story OR video OR account OR Instagram OR Facebook)"
+  - "(\"blocked in India\" OR \"restricted in India\") (account OR post OR reel OR page OR channel OR website)"
+  - "(\"legal removal demand\" OR \"legal demand\" OR \"legal request\" OR \"legal requirements\") India (X OR Instagram OR Facebook OR Meta OR YouTube)"
+  - "\"Digital Media Ethics Code\" (restricted OR unavailable OR removed OR withheld)"
+  - "(\"Section 69A\" OR \"79(3)(b)\" OR Sahyog) (blocked OR withheld OR takedown OR removed OR notice)"
+  - "(MeitY OR \"Information and Broadcasting\") (blocks OR blocked OR \"blocking order\" OR banned) (account OR app OR website OR channel OR handles)"
+  - "(police OR \"cyber cell\") (takedown OR \"take down\" OR remove OR delete OR withheld) (tweet OR post OR reel OR account) notice India"
+  - "\"High Court\" (block OR blocked OR takedown OR \"take down\") (websites OR URLs OR \"social media posts\" OR \"X account\" OR Instagram OR YouTube) India"
+  - "(\"अकाउंट ब्लॉक\" OR \"अकाउंट बंद\" OR \"पोस्ट हटा\" OR \"भारत में ब्लॉक\")"
+  - "India (unavailable OR withheld OR restricted OR blocked) (Instagram OR Facebook OR account OR post) filter:images"
+
 # Timelines pulled with `twitter user-posts` instead — more stable than
 # search per Agent Reach's own docs, so this is the backbone, not the extra.
 handles:
@@ -79,3 +108,5 @@ handles:
 # and every extra tweet is more proxy bandwidth + more relevance-gate calls.
 results_per_query: 15
 results_per_handle: 20
+results_per_latest_query: 25
+results_per_backfill_query: 40

@@ -1,0 +1,63 @@
+name: twitter-backfill
+
+# Manual, one-off: searches past dates with `backfill_queries` from config/keywords.yaml
+# and commits the raw results to raw-backfill/ on the raw-data branch. No database step.
+
+on:
+  workflow_dispatch:
+    inputs:
+      since:
+        description: "First date (YYYY-MM-DD)"
+        default: "2025-01-01"
+      until:
+        description: "Stop before this date (YYYY-MM-DD)"
+        default: "2026-08-15"
+      step_days:
+        description: "Days per search window"
+        default: "14"
+
+permissions:
+  contents: write
+
+concurrency: twitter-backfill
+
+jobs:
+  backfill:
+    runs-on: ubuntu-latest
+    timeout-minutes: 345
+    steps:
+      - uses: actions/checkout@v4
+      - name: Set run id
+        run: |
+          id="$(date -u +%Y%m%dT%H%M%SZ)"
+          echo "RUN_ID=$id" >> "$GITHUB_ENV"
+          echo "RAW_PATH=raw/$id.json" >> "$GITHUB_ENV"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install and patch twitter-cli
+        run: |
+          pip install twitter-cli -r fetch/requirements.txt
+          python fetch/patch_twitter_cli.py
+      - name: Search past dates
+        env:
+          TWITTER_AUTH_TOKEN: ${{ secrets.TWITTER_AUTH_TOKEN }}
+          TWITTER_CT0: ${{ secrets.TWITTER_CT0 }}
+          PROXY_URL: ${{ secrets.PROXY_URL }}
+          RAW_OUTPUT_PATH: ${{ env.RAW_PATH }}
+          SINCE: ${{ inputs.since }}
+          UNTIL: ${{ inputs.until }}
+          STEP_DAYS: ${{ inputs.step_days }}
+        run: python -u fetch/backfill_tweets.py
+      - name: Commit results to raw-data branch
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          git clone -q --depth 1 --branch raw-data "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" /tmp/raw-data
+          cd /tmp/raw-data
+          mkdir -p raw-backfill
+          cp "$GITHUB_WORKSPACE/$RAW_PATH" raw-backfill/
+          git add raw-backfill/
+          git -c user.name="github-actions[bot]" -c user.email="github-actions[bot]@users.noreply.github.com" commit -q -m "backfill dump: run $RUN_ID"
+          git push -q origin raw-data || (git pull -q --rebase origin raw-data && git push -q origin raw-data)

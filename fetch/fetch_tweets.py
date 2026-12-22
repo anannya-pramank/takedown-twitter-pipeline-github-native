@@ -84,14 +84,14 @@ def run_twitter_cli(args, env, timeout=30):
         return None
 
 
-def search_with_retry(query, n, env):
+def search_with_retry(query, n, env, product="Top"):
     """Mirrors Agent Reach's own documented retry chain for `twitter search`:
     retry once, then give up on search for this query (search is the
     documented-unstable command; we don't chase it further than one retry
     inside an unattended run — a human can dig deeper manually if a query
     consistently fails)."""
     for attempt in range(2):
-        data = run_twitter_cli(["search", query, "-n", str(n)], env)
+        data = run_twitter_cli(["search", query, "-t", product, "-n", str(n)], env)
         if data is not None:
             return data
         time.sleep(3)
@@ -141,6 +141,13 @@ def main():
             any_success = True
         all_items.extend(normalize(items, "query", query))
         time.sleep(2.5)  # per-call spacing — avoid tripping rate limits
+
+    for query in config.get("latest_queries", []):
+        items = search_with_retry(query, config.get("results_per_latest_query", 25), env, "Latest")
+        if items:
+            any_success = True
+        all_items.extend(normalize(items, "query", query))
+        time.sleep(2.5)
 
     for handle in config.get("handles", []):
         items = fetch_handle_timeline(handle, config.get("results_per_handle", 20), env)
