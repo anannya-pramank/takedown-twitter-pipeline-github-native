@@ -27,7 +27,11 @@ name: twitter-pipeline
 on:
   schedule:
     - cron: "0 */6 * * *"
-  workflow_dispatch: {}
+  workflow_dispatch:
+    inputs:
+      replay_since:
+        description: "Skip X and reload saved dumps from this date on (YYYYMMDD), e.g. after a database outage"
+        default: ""
 
 permissions:
   contents: write   # to push the raw dump to the raw-data branch
@@ -76,7 +80,28 @@ jobs:
       - name: Install fetch dependencies
         run: pip install -r fetch/requirements.txt
 
+      - name: Load saved dumps instead of fetching
+        if: inputs.replay_since
+        env:
+          SINCE: ${{ inputs.replay_since }}
+        run: |
+          git fetch -q --depth 1 origin raw-data
+          mkdir -p /tmp/dumps raw
+          git archive FETCH_HEAD raw | tar -x -C /tmp/dumps
+          python - <<'EOF'
+          import glob, json, os
+          since = os.environ["SINCE"]
+          assert since.isdigit() and len(since) == 8, "replay_since must be YYYYMMDD"
+          tweets, files = {}, [f for f in sorted(glob.glob("/tmp/dumps/raw/*.json")) if os.path.basename(f) >= since]
+          for f in files:
+              for t in json.load(open(f, encoding="utf-8")):
+                  tweets.setdefault(t.get("id"), t)
+          json.dump(list(tweets.values()), open(os.environ["RAW_PATH"], "w"), ensure_ascii=False)
+          print(f"[info] {len(files)} dumps, {len(tweets)} different tweets")
+          EOF
+
       - name: Fetch tweets
+        if: "!inputs.replay_since"
         env:
           TWITTER_AUTH_TOKEN: ${{ secrets.TWITTER_AUTH_TOKEN }}
           TWITTER_CT0: ${{ secrets.TWITTER_CT0 }}
@@ -86,6 +111,7 @@ jobs:
         run: python fetch/fetch_tweets.py
 
       - name: Commit raw dump to raw-data branch
+        if: "!inputs.replay_since"
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

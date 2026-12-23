@@ -96,7 +96,7 @@ def get_db_connection():
         port=os.environ.get("SUPABASE_DB_PORT") or "5432",
         dbname=os.environ.get("SUPABASE_DB_NAME") or "postgres",
         user=os.environ["SUPABASE_DB_USER"],
-        password=os.environ["SUPABASE_DB_PASSWORD"],
+        password=os.environ["SUPABASE_DB_PASSWORD"].strip(),  # a pasted secret can carry a line break
         # Supabase enforces TLS; fail loudly instead of silently connecting
         # in plaintext if that ever changes.
         sslmode="require",

@@ -54,7 +54,7 @@ def build_child_env():
     return env
 
 
-def run_twitter_cli(args, env, timeout=30):
+def run_twitter_cli(args, env, timeout=60):  # its own 429 backoff alone takes ~35 s
     """Runs a twitter-cli command, returns the unwrapped `data` list on
     success, or None on failure. Never raises — a single failed call must
     not kill the whole run.
@@ -69,7 +69,8 @@ def run_twitter_cli(args, env, timeout=30):
         result = subprocess.run(
             cmd, env=env, capture_output=True, text=True, timeout=timeout
         )
-        if result.returncode != 0:
+        # On failure the reason is in the JSON on stdout; stderr is often empty.
+        if result.returncode != 0 and not result.stdout.strip():
             print(f"[warn] {' '.join(cmd)} failed: {result.stderr[:300]}")
             return None
         envelope = json.loads(result.stdout)
@@ -96,12 +97,11 @@ def search_with_retry(query, n, env, product="Top"):
             return data
         time.sleep(3)
     print(f"[warn] search exhausted retries for query: {query}")
-    return []
+    return None
 
 
 def fetch_handle_timeline(handle, n, env):
-    data = run_twitter_cli(["user-posts", f"@{handle}", "-n", str(n)], env)
-    return data or []
+    return run_twitter_cli(["user-posts", f"@{handle}", "-n", str(n)], env)
 
 
 def normalize(items, source_type, source_value):
@@ -114,6 +114,22 @@ def normalize(items, source_type, source_value):
         item["_run_id"] = RUN_ID
         out.append(item)
     return out
+
+
+def collect(jobs, pause=2.5, max_fails=5):
+    """Runs the jobs in order. Stops after `max_fails` failures in a row: X is
+    throttling or refusing the account, and more calls only prolong that."""
+    all_items, any_success, fails = [], False, 0
+    for done, (kind, value, fetch) in enumerate(jobs, 1):
+        items = fetch()
+        fails = fails + 1 if items is None else 0
+        any_success = any_success or bool(items)
+        all_items.extend(normalize(items or [], kind, value))
+        if fails >= max_fails:
+            print(f"[warn] {fails} failures in a row; stopped after {done}/{len(jobs)} calls")
+            break
+        time.sleep(pause)  # per-call spacing, to avoid tripping rate limits
+    return all_items, any_success
 
 
 def write_step_summary(all_items, any_success):
@@ -132,29 +148,13 @@ def main():
     with open(os.environ.get("CONFIG_PATH", "config/keywords.yaml")) as f:
         config = yaml.safe_load(f)
 
-    all_items = []
-    any_success = False
-
-    for query in config.get("queries", []):
-        items = search_with_retry(query, config.get("results_per_query", 15), env)
-        if items:
-            any_success = True
-        all_items.extend(normalize(items, "query", query))
-        time.sleep(2.5)  # per-call spacing — avoid tripping rate limits
-
-    for query in config.get("latest_queries", []):
-        items = search_with_retry(query, config.get("results_per_latest_query", 25), env, "Latest")
-        if items:
-            any_success = True
-        all_items.extend(normalize(items, "query", query))
-        time.sleep(2.5)
-
-    for handle in config.get("handles", []):
-        items = fetch_handle_timeline(handle, config.get("results_per_handle", 20), env)
-        if items:
-            any_success = True
-        all_items.extend(normalize(items, "handle", handle))
-        time.sleep(2.5)
+    jobs = [("query", q, lambda q=q: search_with_retry(q, config.get("results_per_query", 15), env))
+            for q in config.get("queries", [])]
+    jobs += [("query", q, lambda q=q: search_with_retry(q, config.get("results_per_latest_query", 25), env, "Latest"))
+             for q in config.get("latest_queries", [])]
+    jobs += [("handle", h, lambda h=h: fetch_handle_timeline(h, config.get("results_per_handle", 20), env))
+             for h in config.get("handles", [])]
+    all_items, any_success = collect(jobs)
 
     # Raw landing — always written, even if empty, so a silent zero-result
     # run is visible in the data itself, not just inferred. The workflow's
